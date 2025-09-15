@@ -302,3 +302,39 @@ def get_protocol_revenue_analysis(protocol_slug: str) -> str:
 
     except Exception as e:
         return f"An unexpected error occurred during revenue analysis: {e}"
+    
+@tool
+def get_project_identifiers(project_name: str) -> str:
+    """
+    Finds all necessary IDs (CoinGecko ID, contract address, DeFiLlama slugs) for a given project name.
+    This should be the first tool called.
+    """
+    try:
+        search_url = f"https://api.coingecko.com/api/v3/search?query={project_name}"
+        search_response = requests.get(search_url)
+        search_data = search_response.json()
+        if not search_data.get('coins'):
+            return f"Error: Could not find any project matching the name '{project_name}' on CoinGecko."
+        
+        top_result = search_data['coins'][0]
+        coin_id = top_result['id']
+
+        detail_url = f"https://api.coingecko.com/api/v3/coins/{coin_id}"
+        detail_response = requests.get(detail_url)
+        detail_data = detail_response.json()
+
+        contract_address = detail_data.get('platforms', {}).get('ethereum', '')
+        if not contract_address:
+            return f"Found coin_id '{coin_id}', but could not find an Ethereum contract address for it."
+            
+        tvl_slug = coin_id # Or a more specific version if known
+        revenue_slug = coin_id
+
+        return (f"Identifiers Found for {project_name.title()}:\n"
+                f"- coin_id: {coin_id}\n"
+                f"- contract_address: {contract_address}\n"
+                f"- tvl_slug: {tvl_slug} (Note: May need a more specific version like '{tvl_slug}-v3')\n"
+                f"- revenue_slug: {revenue_slug}")
+
+    except Exception as e:
+        return f"An unexpected error occurred while finding project identifiers: {e}"
