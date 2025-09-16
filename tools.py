@@ -126,54 +126,86 @@ def get_supply_data(coin_id: str) -> str:
         return f"An error occurred during supply data analysis from CoinGecko: {e}"
         
 @tool
-def get_holder_analysis(contract_address: str) -> str:
+def get_holder_analysis(chain_name: str, token_address: str) -> str:
     """
-    Analyzes the concentration of top token holders for a given ERC-20 token contract address
-    on the Ethereum blockchain using the Sim by Dune API.
+    Analyzes top token holder concentration for a given token on a specific blockchain
+    using the Sim by Dune API. This is the primary tool for all on-chain holder analysis.
+    Requires the 'chain_name' (e.g., 'ethereum', 'solana', 'polygon-pos') and the 'token_address'.
     """
-    sim_api_key = os.getenv("SIM_API_KEY")
-    if not sim_api_key:
+    api_key = os.getenv("SIM_API_KEY")
+    if not api_key:
         return "Error: Sim by Dune API key (SIM_API_KEY) not found."
 
+    chain_map = {
+        # EVM Chains
+        "ethereum": {"family": "evm", "id": "1"},
+        "bnb": {"family": "evm", "id": "56"},
+        "polygon-pos": {"family": "evm", "id": "137"},
+        "avalanche": {"family": "evm", "id": "43114"},
+        "arbitrum-one": {"family": "evm", "id": "42161"},
+        "optimistic-ethereum": {"family": "evm", "id": "10"},
+        "base": {"family": "evm", "id": "8453"},
+        "fantom": {"family": "evm", "id": "250"},
+        "gnosis": {"family": "evm", "id": "100"},
+        "celo": {"family": "evm", "id": "42220"},
+        "blast": {"family": "evm", "id": "81457"},
+        "linea": {"family": "evm", "id": "59144"},
+        "zksync": {"family": "evm", "id": "324"},
+        
+        # Non-EVM Chains
+        "solana": {"family": "solana", "id": "mainnet"}
+    }
+    
+    if chain_name not in chain_map:
+        return f"Error: The chain '{chain_name}' is not supported by this tool's current configuration."
+    
+    config = chain_map[chain_name]
+    chain_family = config['family']
+    chain_id = config['id']
+
     try:
-        # getting metadata
-        cg_url = f"https://api.coingecko.com/api/v3/coins/ethereum/contract/{contract_address}"
-        cg_response = requests.get(cg_url)
-        if cg_response.status_code != 200:
-            return f"Could not fetch token metadata from CoinGecko for contract {contract_address}."
-        
-        cg_data = cg_response.json()
-        decimals = cg_data.get('detail_platforms', {}).get('ethereum', {}).get('decimal_place')
-        total_supply = cg_data.get('market_data', {}).get('total_supply')
-
-        if decimals is None or total_supply is None:
-            return f"Could not determine decimals or total supply from CoinGecko for contract {contract_address}."
-
-        # getting holder data
-        sim_url = f"https://api.sim.dune.com/v1/evm/token-holders/1/{contract_address}"
-        headers = {'X-Sim-Api-Key': sim_api_key}
+        url = f"https://api.sim.dune.com/v1/{chain_family}/token-holders/{chain_id}/{token_address}"
+        headers = {'X-Sim-Api-Key': api_key}
         params = {'limit': 10}
-
-        sim_response = requests.get(sim_url, headers=headers, params=params)
-        if sim_response.status_code != 200:
-            return f"Error fetching from Sim by Dune. Status: {sim_response.status_code}. Response: {sim_response.text}"
-
-        sim_data = sim_response.json()
-        holders = sim_data.get("holders", [])
-        if not holders:
-            return f"No holder data found for contract {contract_address} from Sim by Dune."
-
-        # calculate the balance
-        top_10_balance_raw = 0
-        for holder in holders:
-            top_10_balance_raw += float(holder['balance']) # This is the raw 'wei' amount
-
-        top_10_balance_adjusted = top_10_balance_raw / (10 ** decimals)
+        response = requests.get(url, headers=headers, params=params)
         
-        concentration_percentage = (top_10_balance_adjusted / total_supply) * 100
+        if response.status_code != 200:
+            return f"Error fetching from Sim by Dune for {chain_name}. Status: {response.status_code}. Response: {response.text}"
+
+        data = response.json()
+        holders = data.get("holders", [])
+        
+        if not holders:
+            return f"No holder data found for token {token_address} on {chain_name}."
+
+        total_supply_raw = holders[0].get('total_supply')
+        decimals = int(holders[0].get('contract_decimals', 18))
+
+        if total_supply_raw is None:
+            cg_url = f"https://api.coingecko.com/api/v3/coins/{chain_name}/contract/{token_address}"
+            cg_response = requests.get(cg_url)
+            if cg_response.status_code == 200:
+                cg_total_supply = cg_response.json().get('market_data', {}).get('total_supply')
+                if cg_total_supply:
+                    # Convert CoinGecko's whole-unit supply to the raw 'wei' unit to match holder balances
+                    total_supply_raw = cg_total_supply * (10 ** decimals)
+                else:
+                    return f"Error: Fallback to CoinGecko succeeded, but it also did not have total supply for {token_address}."
+            else:
+                 return f"Error: Total supply for {token_address} was 'None' from Sim API, and CoinGecko fallback failed."
+
+        total_supply_float = float(total_supply_raw)
+        if total_supply_float == 0:
+            return "Error: Total supply reported as zero, cannot calculate concentration."
+
+        top_10_balance_raw = sum(float(h.get('balance', 0)) for h in holders)
+        
+        concentration_percentage = (top_10_balance_raw / total_supply_float) * 100
+        
+        top_10_balance_adjusted = top_10_balance_raw / (10 ** decimals)
 
         report = (
-            f"On-Chain Holder Analysis (from Sim by Dune):\n"
+            f"On-Chain Holder Analysis ({chain_name.title()}):\n"
             f"- Top 10 Wallets hold: {top_10_balance_adjusted:,.2f} tokens.\n"
             f"- This represents {concentration_percentage:.2f}% of the total supply.\n"
         )
@@ -187,12 +219,6 @@ def get_holder_analysis(contract_address: str) -> str:
 
     except Exception as e:
         return f"An unexpected error occurred during on-chain analysis: {e}"
-
-# tools.py
-
-# ... (keep all your other tools) ...
-
-# --- FINAL, MOST ROBUST TVL ANALYSIS TOOL ---
 
 @tool
 def get_tvl_analysis(protocol_slug: str) -> str:
@@ -323,15 +349,22 @@ def get_project_identifiers(project_name: str) -> str:
         detail_response = requests.get(detail_url)
         detail_data = detail_response.json()
 
-        contract_address = detail_data.get('platforms', {}).get('ethereum', '')
+        platform_id = detail_data.get('asset_platform_id')
+        
+        contract_address = ""
+        if platform_id:
+            contract_address = detail_data.get('platforms', {}).get(platform_id, '')
+
         if not contract_address:
-            return f"Found coin_id '{coin_id}', but could not find an Ethereum contract address for it."
+            return f"Found coin_id '{coin_id}', but could not find a contract address for it on its primary platform '{platform_id}'."
             
-        tvl_slug = coin_id # Or a more specific version if known
+        # for deFiLlama, the slug is often the same as the coin_id
+        tvl_slug = coin_id
         revenue_slug = coin_id
 
         return (f"Identifiers Found for {project_name.title()}:\n"
                 f"- coin_id: {coin_id}\n"
+                f"- primary_platform: {platform_id}\n"
                 f"- contract_address: {contract_address}\n"
                 f"- tvl_slug: {tvl_slug} (Note: May need a more specific version like '{tvl_slug}-v3')\n"
                 f"- revenue_slug: {revenue_slug}")
