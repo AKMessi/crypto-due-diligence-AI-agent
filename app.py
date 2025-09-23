@@ -6,7 +6,6 @@ from main import create_due_diligence_agent
 from langchain.callbacks.base import BaseCallbackHandler
 from typing import Any
 
-# --- Page Configuration (Must be the first Streamlit command) ---
 st.set_page_config(
     page_title="ChainSleuth AI Analyst",
     page_icon="🕵️",
@@ -14,7 +13,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# --- Custom CSS (Minimal, for specific component tweaks) ---
 st.markdown("""
 <style>
     /* Fix for metric text color in dark theme */
@@ -30,7 +28,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-# --- Real-time Log Handler for Agent Feedback ---
 class StreamlitLogHandler(BaseCallbackHandler):
     def __init__(self, container):
         super().__init__()
@@ -44,7 +41,6 @@ class StreamlitLogHandler(BaseCallbackHandler):
         self.container.markdown(self.log_text)
 
 
-# --- FINAL, ROBUST PARSING FUNCTION (Synced with main.py prompt) ---
 def parse_final_report(report_text):
     data = {}
     patterns = {
@@ -71,19 +67,16 @@ def parse_final_report(report_text):
     return data
 
 
-# --- Agent Initialization ---
 @st.cache_resource
 def get_agent():
     return create_due_diligence_agent()
 agent_executor = get_agent()
 
-# --- Initialize Session State ---
 if 'history' not in st.session_state:
     st.session_state.history = []
 if 'current_report' not in st.session_state:
     st.session_state.current_report = None
 
-# --- Sidebar UI ---
 with st.sidebar:
     st.image("https://storage.googleapis.com/gemini-codelab-images/ChainSleuth_logo_dark.png", width=250)
     st.markdown("# ChainSleuth AI Analyst")
@@ -98,7 +91,6 @@ with st.sidebar:
             selected_index = int(selected_report_str.split('.')[0]) - 1
             st.session_state.current_report = st.session_state.history[selected_index]
 
-# --- Main Page Logic ---
 if run_button and project_name:
     st.session_state.current_report = None
     log_container = st.expander("🕵️ ChainSleuth's Live Thought Process...", expanded=True)
@@ -111,13 +103,11 @@ if run_button and project_name:
     st.session_state.current_report = new_report
     st.rerun()
 
-# --- Display Report ---
 if st.session_state.current_report:
     parsed_data = parse_final_report(st.session_state.current_report['report_text'])
     st.title(f"Memorandum: {st.session_state.current_report['project_name']}")
 
-    # --- Create a Dashboard Layout ---
-    col1, col2 = st.columns([1, 1.2]) # Create two columns
+    col1, col2 = st.columns([1, 1.2]) 
 
     with col1:
         st.subheader("Key Vitals")

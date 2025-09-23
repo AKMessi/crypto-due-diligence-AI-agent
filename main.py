@@ -12,7 +12,7 @@ def create_due_diligence_agent():
     """Creates and configures the AI due diligence agent."""
 
     llm = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
+        model="gemini-2.5-pro",
         temperature=0,
         convert_system_message_to_human=True
     )
