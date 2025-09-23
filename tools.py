@@ -187,7 +187,6 @@ def get_holder_analysis(chain_name: str, token_address: str) -> str:
             if cg_response.status_code == 200:
                 cg_total_supply = cg_response.json().get('market_data', {}).get('total_supply')
                 if cg_total_supply:
-                    # Convert CoinGecko's whole-unit supply to the raw 'wei' unit to match holder balances
                     total_supply_raw = cg_total_supply * (10 ** decimals)
                 else:
                     return f"Error: Fallback to CoinGecko succeeded, but it also did not have total supply for {token_address}."
@@ -371,3 +370,106 @@ def get_project_identifiers(project_name: str) -> str:
 
     except Exception as e:
         return f"An unexpected error occurred while finding project identifiers: {e}"
+    
+@tool
+def get_macro_indicators() -> str:
+    """
+    Fetches key macroeconomic indicators from FRED to assess the overall market environment.
+    Retrieves the Federal Funds Effective Rate (interest rates), the US Dollar Index (DXY),
+    and the M2 Money Supply. This should be called to understand the macro context.
+    """
+
+    api_key = os.getenv("FRED_API_KEY")
+    if not api_key:
+        return "Error: FRED API key not found."
+    
+    base_url = "https://api.stlouisfed.org/fred/series/observations"
+    params = {
+        'api_key': api_key,
+        'file_type': 'json',
+        'sort_order': 'desc',
+        'limit': 1
+    }
+
+    indicators = {
+        "Federal Funds Rate": "DFF",
+        "US Dollar Index (DXY)": "DTWEXBGS",
+        "M2 Money Supply": "M2SL"
+    }
+
+    report = "Macroeconomic Environment Analysis:\n"
+
+    try:
+        for name, series_id in indicators.items():
+            params['series_id'] = series_id
+            response = requests.get(base_url, params=params)
+            if response.status_code == 200:
+                data = response.json()
+                latest_observation = data['observations'][0]
+                value = float(latest_observation['value'])
+                date = latest_observation['date']
+
+                if "Rate" in name:
+                    report += f"- {name}: {value:.2f}% (as of {date})\n"
+                elif "DXY" in name:
+                    report += f"- {name}: {value:.2f} (as of {date})\n"
+                else:
+                    report += f"- {name}: {value:.2f} Billion (as of {date})\n"
+            else:
+                report += f"- {name}: Could not retrieve data.\n"
+
+        fed_rate_value = float(requests.get(base_url, params={**params, 'series_id': 'DFF'}).json()['observations'][0]['value'])
+        if fed_rate_value > 3.0:
+            report += "\nAnalysis: Interest rates are high, suggesting a 'risk-off' environment, which is typically challenging for speculative assets like crypto."
+        else:
+            report += "\nAnalysis: Interest rates are low, suggesting a 'risk-on' environment, which is typically favorable for speculative assets like crypto."
+            
+        return report
+
+    except Exception as e:
+        return f"An error occurred during macroeconomic analysis: {e}"
+    
+@tool
+def get_deep_tokenomics_analysis(asset_slug: str) -> str:
+    """
+    Fetches and analyzes deep tokenomic data, including the initial allocation to insiders,
+    from the Messari API. Requires the asset's slug (e.g., 'aave').
+    """
+    api_key = os.getenv("MESSARI_API_KEY")
+    if not api_key:
+        return "Error: Messari API key not found."
+
+    url = f"https://data.messari.io/api/v1/assets/{asset_slug}/profile"
+    headers = {'x-messari-api-key': api_key}
+    report = f"Deep Tokenomics Analysis for {asset_slug.title()}:\n"
+    
+    try:
+        response = requests.get(url, headers=headers)
+        response.raise_for_status()
+        data = response.json().get('data', {})
+        
+        token_details = data.get('token_details', {})
+
+        if not token_details:
+            return f"No detailed token data found for {asset_slug} on Messari."
+
+        investor_alloc = token_details.get('percentage_allocated_to_investors_from_initial_supply', 0)
+        founder_alloc = token_details.get('percentage_allocated_to_organizations_or_founders_supply', 0)
+        
+        # calculating total insider allocation
+        total_insider_alloc = (investor_alloc or 0) + (founder_alloc or 0)
+
+        report += "Initial Allocation Breakdown:\n"
+        report += f"- Investors: {investor_alloc:.2f}%\n"
+        report += f"- Founders/Organization: {founder_alloc:.2f}%\n"
+        report += f"\n- Total Estimated Insider Allocation: {total_insider_alloc:.2f}%\n"
+
+        if total_insider_alloc > 40:
+            report += "\nWARNING: High insider allocation (>40%). This poses a significant risk of future sell pressure and centralized influence."
+        else:
+            report += "\nINFO: Insider allocation appears to be within a reasonable range."
+            
+        return report
+
+    except Exception as e:
+        return f"An error occurred during deep tokenomics analysis: {e}"

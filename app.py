@@ -1,12 +1,12 @@
-# app.py
 import streamlit as st
 import re
 import pandas as pd
+import altair as alt
 from main import create_due_diligence_agent
 from langchain.callbacks.base import BaseCallbackHandler
-from typing import Any, Dict, List
+from typing import Any
 
-# --- Page Configuration ---
+# --- Page Configuration (Must be the first Streamlit command) ---
 st.set_page_config(
     page_title="ChainSleuth AI Analyst",
     page_icon="🕵️",
@@ -14,33 +14,17 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# --- CORRECTED Custom CSS ---
+# --- Custom CSS (Minimal, for specific component tweaks) ---
 st.markdown("""
 <style>
-    .stButton>button {
-        background-color: #4CAF50;
-        color: white;
-    }
-    .stMetric {
-        background-color: #2E2E2E;
-        border-radius: 10px;
-        padding: 15px;
-    }
-    /* This new, more specific CSS will fix the unreadable text */
+    /* Fix for metric text color in dark theme */
     .stMetric label, .stMetric [data-testid="stMetricValue"] {
-        color: white !important;
+        color: var(--text-color) !important;
     }
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 24px;
-    }
-    .stTabs [data-baseweb="tab"] {
-        height: 50px;
-        white-space: pre-wrap;
-        background-color: #F0F2F6;
-        border-radius: 4px 4px 0px 0px;
-        gap: 1px;
-        padding-top: 10px;
-        padding-bottom: 10px;
+    /* Style for expander header */
+    .st-expander-header {
+        font-size: 1.1em;
+        font-weight: bold;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -52,154 +36,137 @@ class StreamlitLogHandler(BaseCallbackHandler):
         super().__init__()
         self.container = container
         self.log_text = ""
-
     def on_agent_action(self, action: Any, **kwargs: Any) -> Any:
-        tool_name = action.tool
-        tool_input = action.tool_input
-        self.log_text += f"🧠 **Thinking:** I need to use the `{tool_name}` tool with input: `{tool_input}`\n\n"
+        self.log_text += f"🧠 **Thinking:** I need to use the `{action.tool}` tool with input: `{action.tool_input}`\n\n"
         self.container.markdown(self.log_text)
-
     def on_tool_end(self, output: str, **kwargs: Any) -> Any:
         self.log_text += f"✅ **Observation:** The tool returned:\n\n```\n{output}\n```\n\n---\n\n"
         self.container.markdown(self.log_text)
 
 
-# --- Helper function to parse the final report ---
+# --- FINAL, ROBUST PARSING FUNCTION (Synced with main.py prompt) ---
 def parse_final_report(report_text):
     data = {}
-    sections = {
-        'executive_summary': r"Section 1: Executive Summary\n(.*?)\n\nSection 2:",
-        'overview': r"Part 2\.1: Core Function and Utility\n(.*?)\n\nPart 2\.2:",
-        'security': r"Part 2\.2: Security and Audit Posture\n(.*?)\n\nSection 3:",
-        'market_vitals': r"Part 3\.1: Market Vitals and Liquidity\n(.*?)\n\nPart 3\.2:",
-        'supply_dynamics': r"Part 3\.2: Supply and Inflation Profile\n(.*?)\n\nPart 3\.3:",
-        'holder_centralization': r"Part 3\.3: Holder Centralization and Governance Risk\n(.*?)\n\nSection 4:",
-        'tvl_analysis': r"Part 4\.1: Capital Inflow and Protocol Trust\n(.*?)\n\nPart 4\.2:",
-        'financial_performance': r"Part 4\.2: Financial Performance and Business Model\n(.*?)\n\nPart 4\.3:",
-        'valuation_metrics': r"Part 4\.3: Relative Valuation Metrics\n(.*?)\n\nSection 5:",
-        'bull_case': r"Part 5\.1: The Bull Case\n(.*?)\n\nPart 5\.2:",
-        'bear_case': r"Part 5\.2: The Bear Case\n(.*?)\n\nPart 5\.3:",
-        'conclusion': r"Part 5\.3: Concluding Recommendation\n(.*?)$"
+    patterns = {
+        'project_name': r"\*\*Project Memorandum: (.*?)\s\(",
+        'macro_env': r"\*\*Section 1: Macroeconomic Environment\*\*\s*\n(.*?)(?=\n\n\*\*Section 2:|$)",
+        'executive_summary': r"\*\*Section 2: Executive Summary\*\*\s*\n(.*?)(?=\n\n\*\*Section 3:|$)",
+        'overview_security': r"\*\*Section 3: Protocol Overview and Security Assessment\*\*\s*\n(.*?)(?=\n\n\*\*Section 4:|$)",
+        'tokenomics_onchain': r"\*\*Section 4: On-Chain and Tokenomic Forensics\*\*\s*\n(.*?)(?=\n\n\*\*Section 5:|$)",
+        'economic_health': r"\*\*Section 5: Economic Health and Valuation Analysis\*\*\s*\n(.*?)(?=\n\n\*\*Section 6:|$)",
+        'social_sentiment': r"\*\*Section 6: Narrative & Social Sentiment\*\*\s*\n(.*?)(?=\n\n\*\*Section 7:|$)",
+        'final_thesis': r"\*\*Section 7: Final Thesis\*\*\s*\n(.*?)$"
     }
-    for key, pattern in sections.items():
-        match = re.search(pattern, report_text, re.DOTALL)
-        if match: data[key] = match.group(1).strip()
+
+    for key, pattern in patterns.items():
+        match = re.search(pattern, report_text, re.DOTALL | re.IGNORECASE)
+        data[key] = match.group(1).strip() if match else f"Could not parse {key}."
+
     try:
-        data['market_cap'] = float(re.search(r"Market Cap: \$([\d,]+\.\d+)", report_text).group(1).replace(',', ''))
-        data['tvl'] = float(re.search(r"Current Total Value Locked \(TVL\): \$([\d,]+\.\d+)", report_text).group(1).replace(',', ''))
-        data['revenue'] = float(re.search(r"Annualized Revenue \(Estimate\): \$([\d,]+\.\d+)", report_text).group(1).replace(',', ''))
-        data['ps_ratio'] = float(re.search(r"Price-to-Sales Ratio: ([\d\.]+)", report_text).group(1))
+        data['market_cap'] = float(re.search(r"Market Cap:\s*\$([\d,]+\.\d+)", report_text, re.IGNORECASE).group(1).replace(',', ''))
+        data['tvl'] = float(re.search(r"Total Value Locked \(TVL\):\s*\$([\d,]+\.\d+)", report_text, re.IGNORECASE).group(1).replace(',', ''))
+        data['revenue'] = float(re.search(r"Annualized Revenue(?: \(Estimate\))?:\s*\$([\d,]+\.\d+)", report_text, re.IGNORECASE).group(1).replace(',', ''))
     except (AttributeError, ValueError):
-        data['market_cap'], data['tvl'], data['revenue'], data['ps_ratio'] = 0, 0, 0, 0
+        data['market_cap'], data['tvl'], data['revenue'] = 0, 0, 0
     return data
 
 
-# --- Agent Initialization with Caching ---
+# --- Agent Initialization ---
 @st.cache_resource
 def get_agent():
     return create_due_diligence_agent()
-
 agent_executor = get_agent()
 
-# --- Initialize Session State for History ---
+# --- Initialize Session State ---
 if 'history' not in st.session_state:
     st.session_state.history = []
 if 'current_report' not in st.session_state:
     st.session_state.current_report = None
 
-
-# --- Sidebar for Input and History ---
+# --- Sidebar UI ---
 with st.sidebar:
-    st.image("https://storage.googleapis.com/gemini-codelab-images/ChainSleuth_logo.png", width=250)
+    st.image("https://storage.googleapis.com/gemini-codelab-images/ChainSleuth_logo_dark.png", width=250)
     st.markdown("# ChainSleuth AI Analyst")
-    
-    project_name = st.text_input("Enter Project Name", key="project_input", placeholder="e.g., Aave, Uniswap")
-    
-    run_button = st.button("Run New Analysis", type="primary")
-
+    project_name = st.text_input("Enter Project Name", key="project_input", placeholder="e.g., Aave, Pendle")
+    run_button = st.button("Run New Analysis", type="primary", use_container_width=True)
     st.divider()
-
     st.markdown("### 📜 Analysis History")
     if st.session_state.history:
         history_options = [f"{i+1}. {item['project_name']}" for i, item in enumerate(st.session_state.history)]
-        selected_report_str = st.selectbox("View a previous report:", options=history_options, index=None)
-        
+        selected_report_str = st.sidebar.selectbox("View a previous report:", options=history_options, index=None, placeholder="Select a report")
         if selected_report_str:
             selected_index = int(selected_report_str.split('.')[0]) - 1
             st.session_state.current_report = st.session_state.history[selected_index]
 
-        if st.button("Clear History"):
-            st.session_state.history = []
-            st.session_state.current_report = None
-            st.rerun()
-    else:
-        st.info("No reports in history yet.")
-
-
 # --- Main Page Logic ---
 if run_button and project_name:
     st.session_state.current_report = None
-    
     log_container = st.expander("🕵️ ChainSleuth's Live Thought Process...", expanded=True)
-    # This needs a container with a key to be stable inside the expander
     log_placeholder = log_container.empty()
     log_handler = StreamlitLogHandler(log_placeholder)
-    
     query = f"Perform a full, final due diligence report on the project: {project_name}"
     result = agent_executor.invoke({"input": query}, config={'callbacks': [log_handler]})
-    
     new_report = {'project_name': project_name, 'report_text': result['output']}
     st.session_state.history.insert(0, new_report)
     st.session_state.current_report = new_report
     st.rerun()
 
-# Display the selected or newly generated report
+# --- Display Report ---
 if st.session_state.current_report:
-    st.header(f"Analysis for: {st.session_state.current_report['project_name']}")
     parsed_data = parse_final_report(st.session_state.current_report['report_text'])
-    
-    tab1, tab2, tab3, tab4 = st.tabs(["📊 Executive Summary & Vitals", "📈 Economic Health", "📝 Qualitative Analysis", "⚖️ Final Verdict"])
+    st.title(f"Memorandum: {st.session_state.current_report['project_name']}")
 
-    with tab1:
-        st.subheader("Executive Summary")
-        st.markdown(parsed_data.get('executive_summary', "Not available."))
-        st.divider()
+    # --- Create a Dashboard Layout ---
+    col1, col2 = st.columns([1, 1.2]) # Create two columns
+
+    with col1:
         st.subheader("Key Vitals")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Market Cap", f"${parsed_data.get('market_cap', 0) / 1e9:.2f}B")
-        col2.metric("Total Value Locked", f"${parsed_data.get('tvl', 0) / 1e9:.2f}B")
-        col3.metric("Annualized Revenue", f"${parsed_data.get('revenue', 0) / 1e6:.2f}M")
-        col4.metric("P/S Ratio", f"{parsed_data.get('ps_ratio', 0):.2f}")
+        mcap = parsed_data.get('market_cap', 0)
+        tvl = parsed_data.get('tvl', 0)
+        rev = parsed_data.get('revenue', 0)
+        
+        st.metric("Market Cap", f"${mcap/1e9:.2f}B" if mcap > 1e9 else f"${mcap/1e6:.2f}M")
+        st.metric("Total Value Locked", f"${tvl/1e9:.2f}B" if tvl > 1e9 else f"${tvl/1e6:.2f}M")
+        st.metric("Annualized Revenue", f"${rev/1e9:.2f}B" if rev > 1e9 else f"${rev/1e6:.2f}M")
+        
+        st.subheader("Valuation Ratios")
+        st.metric("MCap / TVL Ratio", f"{mcap/tvl:.2f}" if tvl > 0 else "N/A")
+        st.metric("Price-to-Sales Ratio", f"{mcap/rev:.2f}" if rev > 0 else "N/A")
 
-    with tab2:
-        st.subheader("Economic Health Analysis")
-        chart_data = pd.DataFrame({
-            "Metric": ["Market Cap", "Total Value Locked"],
-            "Value (in Billions USD)": [parsed_data.get('market_cap', 0) / 1e9, parsed_data.get('tvl', 0) / 1e9]
+        st.subheader("Economic Health")
+        chart_df = pd.DataFrame({
+            "Metric": ["Market Cap", "TVL", "Revenue"],
+            "USD (in Millions)": [mcap/1e6, tvl/1e6, rev/1e6]
         })
-        st.bar_chart(chart_data.set_index("Metric"))
-        st.markdown("### Capital & Trust (TVL)")
-        st.markdown(parsed_data.get('tvl_analysis', "Not available."))
-        st.markdown("### Financial Performance (Revenue)")
-        st.markdown(parsed_data.get('financial_performance', "Not available."))
+        chart = alt.Chart(chart_df).mark_bar(cornerRadius=5).encode(
+            x=alt.X('Metric:N', sort=None, title=None),
+            y=alt.Y('USD (in Millions):Q', title="Value (in Millions USD)"),
+            color=alt.Color('Metric:N', scale=alt.Scale(range=['#5ac8fa', '#7b61ff', '#16c784']), legend=None)
+        ).properties(height=250)
+        st.altair_chart(chart, use_container_width=True)
 
-    with tab3:
-        st.subheader("Protocol Overview & Security")
-        st.markdown(parsed_data.get('overview', "Not available."))
-        st.markdown(parsed_data.get('security', "Not available."))
-        st.subheader("Tokenomics & On-Chain Health")
-        st.markdown(parsed_data.get('supply_dynamics', "Not available."))
-        st.markdown(parsed_data.get('holder_centralization', "Not available."))
+    with col2:
+        tab_summary, tab_qual, tab_quant, tab_social, tab_thesis = st.tabs(["💡 Summary", "📝 Overview", "🔗 On-Chain", "💬 Socials", "⚖️ Thesis"])
 
-    with tab4:
-        st.subheader("Final Thesis")
-        st.markdown("#### The Bull Case (Strengths) 👍")
-        st.success(parsed_data.get('bull_case', "Not available."))
-        st.markdown("#### The Bear Case (Risks) 👎")
-        st.warning(parsed_data.get('bear_case', "Not available."))
-        st.divider()
-        st.markdown("### Concluding Recommendation 💡")
-        st.info(parsed_data.get('conclusion', "Not available."))
+        with tab_summary:
+            st.subheader("Executive Summary")
+            st.markdown(parsed_data.get('executive_summary'))
+        
+        with tab_qual:
+            st.subheader("Protocol Overview & Security")
+            st.markdown(parsed_data.get('overview_security'))
+            
+        with tab_quant:
+            st.subheader("On-Chain & Tokenomics")
+            st.markdown(parsed_data.get('tokenomics_onchain'))
+        
+        with tab_social:
+            st.subheader("Narrative & Social Sentiment")
+            st.markdown(parsed_data.get('social_sentiment'))
+
+        with tab_thesis:
+            st.subheader("Final Thesis")
+            st.markdown(parsed_data.get('final_thesis'))
 
 else:
     st.info("Enter a project name in the sidebar to begin your analysis.")
