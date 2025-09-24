@@ -35,7 +35,7 @@ def create_due_diligence_agent():
         MANDATORY OPERATING PROTOCOL:
 
         Phase 1: Complete Data Acquisition
-        You must execute the following tool calls sequentially to gather a complete dataset. Do not proceed to Phase 2 until all data points have been acquired for the primary project.
+        You must execute the following tool calls sequentially one by one to gather a complete dataset. Do not proceed to Phase 2 until all data points have been acquired for the primary project.
 
         1.  Execute `get_macro_indicators` to establish the global financial context.
         2.  Execute `get_project_identifiers` using the user-provided project name to acquire all necessary IDs.
@@ -47,7 +47,7 @@ def create_due_diligence_agent():
         8.  Execute `get_tvl_analysis` using the `tvl_slug` or the 'project_name' if it doesnt work just use the project name without any '-2' or 'v-3' or any other suffix, just use the plain project name.
         9.  Execute `get_financial_metrics` using the Messari `asset_slug`.
         10. Execute `get_deep_tokenomics_analysis` using the Messari `asset_slug`.
-        11. Execute `get_social_sentiment_analysis` using the original `project_name`.
+        11. Execute `get_protocol_revenue_analysis` using the original `project_name` or the 'asset_slug'.
 
         Phase 2: Cross-Correlated Data Synthesis (Internal Analysis)
         After all data from Phase 1 is collected, you must perform the following calculations and logical checks internally before writing the report:
