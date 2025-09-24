@@ -357,7 +357,7 @@ def get_project_identifiers(project_name: str) -> str:
         if not contract_address:
             return f"Found coin_id '{coin_id}', but could not find a contract address for it on its primary platform '{platform_id}'."
             
-        # for deFiLlama, the slug is often the same as the coin_id
+        # for defillama, the slug is often the same as the coin_id
         tvl_slug = coin_id
         revenue_slug = coin_id
 
@@ -365,7 +365,7 @@ def get_project_identifiers(project_name: str) -> str:
                 f"- coin_id: {coin_id}\n"
                 f"- primary_platform: {platform_id}\n"
                 f"- contract_address: {contract_address}\n"
-                f"- tvl_slug: {tvl_slug} (Note: May need a more specific version like '{tvl_slug}-v3')\n"
+                f"- tvl_slug: {tvl_slug} (Note: May need a more specific version like '{tvl_slug}-v3' or just try using the project name without any suffix.)\n"
                 f"- revenue_slug: {revenue_slug}")
 
     except Exception as e:

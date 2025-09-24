@@ -8,7 +8,6 @@ from main import create_due_diligence_agent
 from langchain.callbacks.base import BaseCallbackHandler
 from typing import Any
 
-# --- Page Configuration ---
 st.set_page_config(
     page_title="ChainSleuth AI Analyst",
     page_icon="🕵️",
@@ -16,7 +15,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# --- CORRECTED Custom CSS ---
 st.markdown("""
 <style>
     /* Professional font */
@@ -106,12 +104,10 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Optional light theme toggle (overrides)
 if 'applied_light' not in st.session_state:
     st.session_state.applied_light = False
 
 
-# --- Real-time Log Handler for Agent Feedback ---
 class StreamlitLogHandler(BaseCallbackHandler):
     def __init__(self, container):
         super().__init__()
@@ -127,12 +123,10 @@ class StreamlitLogHandler(BaseCallbackHandler):
         self.container.markdown(f"<div class='log-area'>{self.log_text}</div>", unsafe_allow_html=True)
 
 
-# --- Helper function to parse the final report ---
 
 def parse_final_report(report_text):
 	data = {}
 
-	# 1) Build section markers once for precise slicing
 	section_re = re.compile(r"^\s*(Section\s*\d+[^\n]*?)\s*$", re.IGNORECASE | re.MULTILINE)
 	part_re = re.compile(r"^\s*(Part\s*\d+\.\d+[^\n]*?)\s*$", re.IGNORECASE | re.MULTILINE)
 	markers = []
@@ -153,7 +147,6 @@ def parse_final_report(report_text):
 					return content
 		return None
 
-	# 2) Try precise extraction using markers
 	data['macro'] = extract_by_title([r"Section\s*1.*Macroeconomic"]) or ""
 	data['executive_summary'] = extract_by_title([r"Section\s*2.*Executive\s*Summary"]) or ""
 	data['overview'] = extract_by_title([r"Part\s*3\.1.*Core\s*Function", r"Overview"]) or ""
@@ -170,7 +163,6 @@ def parse_final_report(report_text):
 	data['bear_case'] = extract_by_title([r"Part\s*6\.3.*Bear\s*Case"]) or ""
 	data['conclusion'] = extract_by_title([r"Part\s*6\.4.*Concluding"]) or ""
 
-	# 3) If markers failed (no titles), fallback to tolerant regexes
 	if not any(v for v in data.values()):
 		fallback_patterns = {
 			'macro': r"Section\s*1.*?\n([\s\S]*?)(?=\n\s*Section\s*2|$)",
@@ -194,7 +186,6 @@ def parse_final_report(report_text):
 			if m:
 				data[key] = m.group(1).strip()
 
-	# 4) Extract specific numbers for metrics and charts (robust: supports $1.2B/$450M etc.)
 	def _parse_money(s):
 		m = re.search(r"\$?\s*([\d,]+(?:\.\d+)?)\s*([KMBT]?)", s, re.IGNORECASE)
 		if not m:
@@ -219,7 +210,7 @@ def parse_final_report(report_text):
 	if mc is not None:
 		data['market_cap'] = mc
 
-	# TVL (prefer Current TVL, fallback to any TVL line)
+	# TVL 
 	tvl_val = _search_amount([r"Current\s*TVL", r"\bTVL\b"])
 	if tvl_val is not None:
 		data['tvl'] = tvl_val
@@ -257,7 +248,6 @@ def parse_final_report(report_text):
 
 	# 6) Additional rich metrics parsing from narrative
 	try:
-		# Macro: Fed Funds, DXY, M2
 		m_fed = re.search(r"Federal\s*Funds\s*Rate[^\d%]*([\d]+(?:\.[\d]+)?)%", report_text, re.IGNORECASE)
 		m_dxy = re.search(r"\bDXY\b[^\d]*([\d]+(?:\.[\d]+)?)", report_text, re.IGNORECASE)
 		m_m2 = re.search(r"M2\s*Money\s*Supply[^\d]*([\d,]+(?:\.[\d]+)?)\s*(Billion|Trillion)?", report_text, re.IGNORECASE)
@@ -337,7 +327,6 @@ def heuristic_extract(report_text, label_patterns):
 			return report_text[start:end].strip()
 	return None
 
-# --- Formatting helpers ---
 def _format_human_number(value, currency=False, decimals=2):
     try:
         if value is None:
@@ -359,14 +348,12 @@ def _format_human_number(value, currency=False, decimals=2):
 def _kpi_card(label, value_html, chips_html=""):
     return f"<div class='kpi-card'><div class='kpi-label'>{label}</div><div class='kpi-value'>{value_html}</div>{(f"<div style='margin-top:6px'>{chips_html}</div>") if chips_html else ''}</div>"
 
-# --- Agent Initialization with Caching ---
 @st.cache_resource
 def get_agent():
     return create_due_diligence_agent()
 
 agent_executor = get_agent()
 
-# --- Initialize Session State ---
 if 'history' not in st.session_state:
     st.session_state.history = []
 if 'current_report' not in st.session_state:
@@ -394,7 +381,6 @@ def save_history(history_list):
 if not st.session_state.history:
     st.session_state.history = load_history()
 
-# --- UI Layout ---
 st.markdown("<h1 style='margin-bottom:0'>ChainSleuth: AI Crypto Due Diligence Agent 🕵️</h1>", unsafe_allow_html=True)
 st.caption("Institutional-grade research, synthesized from on-chain and market data.")
 
@@ -435,7 +421,6 @@ if st.session_state.history:
 else:
     st.sidebar.caption("No saved analyses yet. Run your first one above.")
 
-# Apply light theme css overrides if toggled
 if theme_choice and not st.session_state.applied_light:
     st.session_state.applied_light = True
     st.markdown("""
@@ -473,12 +458,10 @@ if run_button and project_name:
         with st.expander("Show error details"):
             st.exception(e)
 
-# --- Display Report ---
 if st.session_state.current_report:
 	st.subheader(f"Analysis for: {st.session_state.current_report['project_name']}")
 	parsed_data = parse_final_report(st.session_state.current_report['report_text'])
 
-	# Heuristic backfills for sections commonly missing due to formatting variation
 	if 'executive_summary' not in parsed_data or not parsed_data.get('executive_summary'):
 		guess = heuristic_extract(st.session_state.current_report['report_text'], [r"Executive\s*Summary", r"Section\s*2"])
 		if guess:

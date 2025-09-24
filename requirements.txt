@@ -1,0 +1,10 @@
+streamlit
+langchain
+langchain-google-genai
+python-dotenv
+requests
+pycoingecko
+pandas
+tavily-python
+langgraph
+langchain-community
